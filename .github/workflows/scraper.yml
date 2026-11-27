@@ -32,38 +32,56 @@ jobs:
           go mod tidy
           go run Stock_TOP10.go
 
+      - name: Generate HMAC-SHA256 signature for Stock_TOP10.csv
+        working-directory: ./finish
+        env:
+          CSV_SIGNAL_HMAC_SECRET: ${{ secrets.CSV_SIGNAL_HMAC_SECRET }}
+        run: |
+          python3 - <<'EOF'
+          import hmac, hashlib, os, sys
+          secret = os.environ.get("CSV_SIGNAL_HMAC_SECRET", "").strip()
+          if not secret:
+              sys.exit("Missing CSV_SIGNAL_HMAC_SECRET")
+          with open("Stock_TOP10.csv", "rb") as f:
+              data = f.read()
+          sig = hmac.new(secret.encode("utf-8"), data, hashlib.sha256).hexdigest()
+          with open("Stock_TOP10.csv.sig", "w", encoding="utf-8", newline="\n") as f:
+              f.write(sig + "\n")
+          print(f"✅ Signed Stock_TOP10.csv (secret length={len(secret)})")
+          EOF
+
       - name: 將產生的 CSV 存回 GitHub
         run: |
           git config --global user.name "GitHub Action Bot"
           git config --global user.email "action@github.com"
-          
+
           # 強制切換並確保我們在 main 分支上操作
           git checkout main
           git add .
-          
+
           # 判斷是否有檔案變更，有變更才 commit
           if ! git diff-index --quiet HEAD; then
             git commit -m "🤖 自動更新: 台股每日 TOP10 潛力股資料 [skip ci]"
-            
+
             echo "=== 開始同步並推播 ==="
             # 🌟 關鍵終極修正：加入 5 次 Retry 機制，徹底消滅 Git 推播衝突
             for i in {1..5}; do
               echo "嘗試推播 (第 $i 次)..."
-              
+
               # 拉取遠端最新進度並疊加
               git fetch origin main
               git pull --rebase origin main
-              
+
               # 嘗試推播
               if git push origin main; then
                 echo "✅ 推播成功！"
                 exit 0
               fi
-              
+
               echo "⚠️ 推播遇到衝突，等待 10 秒後自動重試..."
               sleep 10
             done
-            
+
             echo "❌ 重試 5 次皆失敗，請檢查 Git 設定。"
             exit 1
           else
